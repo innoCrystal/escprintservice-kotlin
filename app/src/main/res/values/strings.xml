@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Inno Thermal Print</string>
+    <string name="direct_print_app_name">Inno Thermal Direct Print</string>
 </resources>

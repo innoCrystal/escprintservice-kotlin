@@ -235,7 +235,7 @@ class PrintActivity : ComponentActivity() {
         )
 
         when {
-            intent.action.equals(Intent.ACTION_VIEW) -> {
+            intent.isPrintIntentView() -> {
                 val content: String? = intent.getStringExtra("content")
                 if (content == null) {
                     Toast
@@ -265,6 +265,13 @@ class PrintActivity : ComponentActivity() {
                 }
             }
 
+            intent.isPdfView() -> {
+                lifecycleScope.launch(Dispatchers.IO) {
+                    handleViewPdf(intent)
+                    finish()
+                }
+            }
+
             intent.action.equals(Intent.ACTION_SEND) && intent.type?.startsWith("image/") == true -> {
                 lifecycleScope.launch(Dispatchers.IO) {
                     handleSendImage(intent)
@@ -279,12 +286,34 @@ class PrintActivity : ComponentActivity() {
                 }
             }
 
+            intent.action.equals(Intent.ACTION_SEND) && intent.type == "application/pdf" -> {
+                lifecycleScope.launch(Dispatchers.IO) {
+                    handleSendPdf(intent)
+                    finish()
+                }
+            }
+
+            intent.action.equals(Intent.ACTION_SEND_MULTIPLE) && intent.type == "application/pdf" -> {
+                lifecycleScope.launch(Dispatchers.IO) {
+                    handleSendMultiplePdfs(intent)
+                    finish()
+                }
+            }
+
             else -> {
                 setContent {
                     Box(Modifier.safeDrawingPadding()) {
                         SettingsScreen(context = this@PrintActivity)
                     }
                 }
+            }
+        }
+    }
+
+    private suspend fun handleViewPdf(intent: Intent) {
+        intent.data?.let {
+            runOrToast {
+                printPdfDocuments(arrayListOf(it))
             }
         }
     }
@@ -302,6 +331,45 @@ class PrintActivity : ComponentActivity() {
             runOrToast {
                 printBitmaps(it)
             }
+        }
+    }
+
+    private suspend fun handleSendPdf(intent: Intent) {
+        IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let {
+            runOrToast {
+                printPdfDocuments(arrayListOf(it))
+            }
+        }
+    }
+
+    private suspend fun handleSendMultiplePdfs(intent: Intent) {
+        IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let {
+            runOrToast {
+                printPdfDocuments(it)
+            }
+        }
+    }
+
+    private suspend fun printPdfDocuments(uris: ArrayList<Uri>) {
+        val settings = settingsDataStore.data.first()
+        val uuid = settings.defaultPrinter
+        if (uuid == "" || uuid == null) {
+            throw Exception("Please configure a default printer.")
+        }
+        val printerSettings = settings.printersMap[uuid]
+        if (printerSettings == null) {
+            throw Exception("Could not find printer settings.")
+        }
+        val instance = createDriver(this, printerSettings)
+        try {
+            uris.forEach {
+                val document =
+                    contentResolver.openFileDescriptor(it, "r")
+                        ?: throw Exception("Could not open PDF document.")
+                instance.printDocument(document)
+            }
+        } finally {
+            instance.disconnect()
         }
     }
 
@@ -419,6 +487,12 @@ class PrintActivity : ComponentActivity() {
         }
     }
 }
+
+private fun Intent.isPrintIntentView(): Boolean =
+    action == Intent.ACTION_VIEW && data?.scheme == "print-intent"
+
+private fun Intent.isPdfView(): Boolean =
+    action == Intent.ACTION_VIEW && type == "application/pdf" && data != null
 
 private class Configurator : Html2BitmapConfigurator() {
     override fun configureWebView(webview: WebView?) {
