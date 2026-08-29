@@ -1,3 +1,11 @@
+import java.util.Properties
+
+val signingProperties = Properties()
+val signingPropertiesFile = rootProject.file("keystore.properties")
+if (signingPropertiesFile.exists()) {
+    signingPropertiesFile.inputStream().use { signingProperties.load(it) }
+}
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
@@ -35,15 +43,24 @@ android {
         applicationId = "com.innocrystal.escprintservice"
         minSdk = 23
         targetSdk = 37
-        versionCode = 28
-        versionName = "1.3.1"
+        versionCode = 1
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        create("release") {
+            storeFile = signingProperties["storeFile"]?.toString()?.let { file(it) }
+            storePassword = signingProperties["storePassword"]?.toString()
+            keyAlias = signingProperties["keyAlias"]?.toString()
+            keyPassword = signingProperties["keyPassword"]?.toString()
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
