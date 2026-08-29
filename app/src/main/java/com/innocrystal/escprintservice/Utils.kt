@@ -68,21 +68,44 @@ fun convertTransparentToWhite(bitmap: Bitmap) {
     )
 }
 
+/** Converts anti-aliased source pixels into clean printer-ready black and white pixels. */
+fun prepareThermalBitmap(bitmap: Bitmap): Bitmap {
+    val prepared = bitmap.copy(Bitmap.Config.ARGB_8888, true)
+    val pixels = IntArray(prepared.width * prepared.height)
+    prepared.getPixels(pixels, 0, prepared.width, 0, 0, prepared.width, prepared.height)
+    for (index in pixels.indices) {
+        val pixel = pixels[index]
+        val alpha = pixel ushr 24
+        if (alpha < 128) {
+            pixels[index] = Color.WHITE
+            continue
+        }
+        val red = pixel shr 16 and 0xff
+        val green = pixel shr 8 and 0xff
+        val blue = pixel and 0xff
+        val luminance = (red * 299 + green * 587 + blue * 114) / 1000
+        pixels[index] = if (luminance < 200) Color.BLACK else Color.WHITE
+    }
+    prepared.setPixels(pixels, 0, prepared.width, 0, 0, prepared.width, prepared.height)
+    return prepared
+}
+
 fun pdfToBitmaps(
     document: ParcelFileDescriptor,
     dpi: Int,
     w: Float,
     h: Float,
+    printWidthDots: Int = 0,
 ) = sequence {
     val renderer = PdfRenderer(document)
     val pageCount = renderer.pageCount
     for (i in 0 until pageCount) {
-        val width = cmToDots(w, dpi)
-        val height = cmToDots(h, dpi)
+        val width = if (printWidthDots > 0) printWidthDots else cmToDots(w, dpi)
         val page = renderer.openPage(i)
         val transform = Matrix()
         val ratio = width.toFloat() / page.width
         transform.postScale(ratio, ratio)
+        val height = (page.height * ratio).toInt().coerceAtLeast(1)
         val bitmap = createBitmap(width, height)
         convertTransparentToWhite(bitmap)
         page.render(bitmap, null, transform, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
@@ -214,7 +237,7 @@ fun addMargins(
 
 private const val INCH = 2.54F
 
-private fun cmToDots(
+fun cmToDots(
     cm: Float,
     dpi: Int,
 ): Int = ceil((cm / INCH) * dpi).toInt()
@@ -241,7 +264,7 @@ fun scaleBitmap(
     val marginRight = printerSettings.marginRight
     val marginBottom = printerSettings.marginBottom
     val dpi = printerSettings.dpi
-    val widthPx = cmToPixels(width, dpi)
+    val widthPx = printerSettings.printWidthDots.takeIf { it > 0 } ?: cmToPixels(width, dpi)
     val marginLeftPx = cmToPixels(marginLeft, dpi)
     val marginTopPx = cmToPixels(marginTop, dpi)
     val marginRightPx = cmToPixels(marginRight, dpi)

@@ -1,6 +1,7 @@
 package com.innocrystal.escprintservice
 
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings.ACTION_BLUETOOTH_SETTINGS
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -20,12 +21,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -36,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -67,6 +77,8 @@ fun ExpandableCard(
                             easing = LinearOutSlowInEasing,
                         ),
                 ),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         onClick = {
             open = !open
         },
@@ -112,6 +124,7 @@ fun MenuSelect(
     options: Array<Option>,
     selectedValue: Int,
     onSelect: (value: Int) -> Unit,
+    label: String = "Driver",
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selectedOption = options.find { it.value == selectedValue }
@@ -121,7 +134,7 @@ fun MenuSelect(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = "Driver")
+        Text(text = label)
         Box {
             TextField(
                 value = selectedOption?.label ?: "",
@@ -326,6 +339,16 @@ fun PrinterCard(
                         }
                     },
                 )
+                MenuSelect(
+                    options = PRINTER_PROFILE_OPTIONS,
+                    selectedValue = printerProfileValue(settings),
+                    onSelect = { value ->
+                        context.updatePrinterSetting(uuid = uuid) {
+                            it.applyPrinterProfile(value)
+                        }
+                    },
+                    label = "Paper profile",
+                )
                 LabelledTextField(
                     label = "DPI",
                     value = settings.dpi.toString(),
@@ -335,6 +358,18 @@ fun PrinterCard(
                     onValueChange = { dpi ->
                         context.updatePrinterSetting(uuid = uuid) {
                             it.setDpi(dpi)
+                        }
+                    },
+                )
+                LabelledTextField(
+                    label = "Printable width (dots)",
+                    value = effectivePrintWidthDots(settings).toString(),
+                    transform = { dots ->
+                        dots.toIntOrNull()
+                    },
+                    onValueChange = { dots ->
+                        context.updatePrinterSetting(uuid = uuid) {
+                            it.setPrintWidthDots(dots)
                         }
                     },
                 )
@@ -466,135 +501,369 @@ fun PrinterCard(
     )
 }
 
+private enum class AppTab { HOME, PRINTERS, PROFILES, ABOUT }
+
+@Composable
+private fun SectionTitle(
+    title: String,
+    subtitle: String? = null,
+) {
+    Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
+        Text(title, style = MaterialTheme.typography.titleLarge)
+        if (subtitle != null) {
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private fun profileName(
+    settings: Settings,
+    printer: PrinterSettings,
+): String {
+    val id = printer.profileId
+    if (id.isNotEmpty()) {
+        val custom = settings.customProfilesMap[id]
+        if (custom != null) return custom.name
+        PRINTER_PROFILES.firstOrNull { "preset_${it.value}" == id }?.let { return it.label }
+    }
+    return PRINTER_PROFILES.firstOrNull {
+        it.dpi == printer.dpi && it.printWidthDots == effectivePrintWidthDots(printer)
+    }?.label ?: "Custom profile"
+}
+
+@Composable
+private fun CompactPrinterCard(
+    context: PrintActivity,
+    uuid: String,
+    settings: Settings,
+    printer: PrinterSettings,
+    onConfigure: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(printer.name.ifEmpty { "Unnamed printer" }, style = MaterialTheme.typography.titleMedium)
+                    Text(printer.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(
+                    if (uuid == settings.defaultPrinter) "DEFAULT" else if (printer.enabled) "READY" else "OFFLINE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (uuid == settings.defaultPrinter) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Profile", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(profileName(settings, printer), style = MaterialTheme.typography.bodyMedium)
+                }
+                OutlinedButton(onClick = onConfigure) { Text("Change") }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Use as default", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                Switch(
+                    checked = uuid == settings.defaultPrinter,
+                    onCheckedChange = { isDefault ->
+                        if (isDefault) {
+                            context.updatePrinterSetting(uuid) { it.setEnabled(true) }
+                        }
+                        context.updateDefaultPrinter(if (isDefault) uuid else "")
+                    },
+                )
+            }
+        }
+    }
+}
+
+fun printProfiles(settings: Settings): List<Pair<String, PrintProfile>> =
+    PRINTER_PROFILES.map { profile ->
+        "preset_${profile.value}" to PrintProfile.newBuilder()
+            .setName(profile.label)
+            .setDpi(profile.dpi)
+            .setWidth(profile.paperWidthCm)
+            .setHeight(8.0F)
+            .setPrintWidthDots(profile.printWidthDots)
+            .setCut(true)
+            .setSpeedLimit(2.0F)
+            .setDriver(Driver.ESC_POS)
+            .build()
+    } + settings.customProfilesMap.entries.map { it.key to it.value }
+
+@Composable
+private fun ProfilesScreen(
+    context: PrintActivity,
+    settings: Settings,
+) {
+    var showCreate by remember { mutableStateOf(false) }
+    var profileName by remember { mutableStateOf("") }
+    var profileDpi by remember { mutableStateOf("203") }
+    var profileWidth by remember { mutableStateOf("8.0") }
+    var profileDots by remember { mutableStateOf("576") }
+    val printers = settings.printersMap.entries.toList()
+    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 16.dp)) {
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Profiles", style = MaterialTheme.typography.titleLarge)
+                Text("Choose a printer width or create your own.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Button(onClick = { showCreate = true }) { Text("New profile") }
+        }
+        SectionTitle("Built-in profiles")
+        printProfiles(settings).forEach { (id, profile) ->
+            Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(profile.name, style = MaterialTheme.typography.titleMedium)
+                            Text("${profile.printWidthDots} dots at ${profile.dpi} DPI", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (id.startsWith("preset_")) Text("PRESET", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                    printers.forEach { (printerId, printer) ->
+                        OutlinedButton(onClick = { context.applyPrintProfile(printerId, id) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                            Text("Apply to ${printer.name.ifEmpty { "printer" }}")
+                        }
+                    }
+                    if (id !in PRINTER_PROFILES.map { "preset_${it.value}" }) {
+                        OutlinedButton(onClick = { context.deleteCustomPrintProfile(id) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Delete profile") }
+                    }
+                }
+            }
+        }
+    }
+    if (showCreate) {
+        AlertDialog(
+            onDismissRequest = { showCreate = false },
+            title = { Text("New custom profile") },
+            text = {
+                Column {
+                    TextField(value = profileName, onValueChange = { profileName = it }, label = { Text("Profile name") })
+                    TextField(value = profileDpi, onValueChange = { profileDpi = it }, label = { Text("DPI") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    TextField(value = profileWidth, onValueChange = { profileWidth = it }, label = { Text("Paper width (cm)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    TextField(value = profileDots, onValueChange = { profileDots = it }, label = { Text("Printable width (dots)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = profileName.isNotBlank() && profileDpi.toIntOrNull() != null && profileWidth.toFloatOrNull() != null && profileDots.toIntOrNull() != null,
+                    onClick = {
+                        val id = "custom_${System.currentTimeMillis()}"
+                        context.addCustomPrintProfile(id, PrintProfile.newBuilder().setName(profileName.trim()).setDpi(profileDpi.toInt()).setWidth(profileWidth.toFloat()).setHeight(8.0F).setPrintWidthDots(profileDots.toInt()).setCut(true).setSpeedLimit(2.0F).setDriver(Driver.ESC_POS).build())
+                        profileName = ""
+                        showCreate = false
+                    },
+                ) { Text("Create") }
+            },
+            dismissButton = { OutlinedButton(onClick = { showCreate = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun StatusCard(
+    title: String,
+    detail: String,
+    connected: Boolean,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(
+                if (connected) "READY" else "OFFLINE",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    context: PrintActivity,
+    settings: Settings,
+    bluetoothAllowed: Boolean,
+    bluetoothEnabled: Boolean,
+) {
+    val defaultPrinter = settings.printersMap[settings.defaultPrinter]
+    val hasPrinter = defaultPrinter != null
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 18.dp, bottom = 16.dp),
+    ) {
+        Text(
+            "Inno Thermal Print",
+            style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.padding(horizontal = 18.dp),
+        )
+        Text(
+            "A quiet control center for your receipt printers.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+        )
+        SectionTitle("Printer status")
+        StatusCard(
+            title = defaultPrinter?.name ?: "No default printer",
+            detail = when {
+                !bluetoothAllowed -> "Bluetooth permission is needed"
+                !bluetoothEnabled -> "Bluetooth is turned off"
+                else -> defaultPrinter?.address ?: "Choose a printer to get started"
+            },
+            connected = bluetoothAllowed && bluetoothEnabled && hasPrinter,
+        )
+        SectionTitle("Quick actions")
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            OutlinedButton(
+                onClick = { context.startActivity(Intent(ACTION_BLUETOOTH_SETTINGS), null) },
+                modifier = Modifier.weight(1f),
+            ) { Text("Bluetooth") }
+            Button(
+                onClick = { defaultPrinter?.let { context.printTestPage(settings.defaultPrinter) } },
+                enabled = hasPrinter,
+                modifier = Modifier.weight(1f).padding(start = 8.dp),
+            ) { Text("Test print") }
+        }
+        if (!bluetoothAllowed || !bluetoothEnabled) {
+            SectionTitle("Finish setup", "Enable Bluetooth and pair a printer to begin printing.")
+            Button(
+                onClick = {
+                    if (!bluetoothAllowed) context.requestBluetoothPermissions() else context.enableBluetooth()
+                },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            ) { Text(if (!bluetoothAllowed) "Allow Bluetooth" else "Enable Bluetooth") }
+        }
+    }
+}
+
+@Composable
+private fun PrintersScreen(
+    context: PrintActivity,
+    settings: Settings,
+    bluetoothAllowed: Boolean,
+    bluetoothEnabled: Boolean,
+    onConfigure: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 16.dp),
+    ) {
+        SectionTitle("Printers", "Pair, configure, and choose your default printer.")
+        if (!bluetoothAllowed) {
+            Button(onClick = { context.requestBluetoothPermissions() }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                Text("Allow Bluetooth")
+            }
+        } else if (!bluetoothEnabled) {
+            Button(onClick = { context.enableBluetooth() }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                Text("Enable Bluetooth")
+            }
+        } else if (settings.printersMap.values.none { it.`interface` == Interface.BLUETOOTH }) {
+            StatusCard("No paired Bluetooth printers", "Pair a printer in Android Bluetooth settings", false)
+            OutlinedButton(
+                onClick = { context.startActivity(Intent(ACTION_BLUETOOTH_SETTINGS), null) },
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+            ) { Text("Open Bluetooth settings") }
+        } else {
+            SectionTitle("Paired hardware")
+            settings.printersMap.filter { it.value.`interface` == Interface.BLUETOOTH }.forEach { (uuid, printerSettings) ->
+                CompactPrinterCard(context, uuid, settings, printerSettings, onConfigure)
+            }
+        }
+        SectionTitle("USB printers")
+        settings.printersMap.filter { it.value.`interface` == Interface.USB }.forEach { (uuid, printerSettings) ->
+            CompactPrinterCard(context, uuid, settings, printerSettings, onConfigure)
+        }
+        SectionTitle("Network printers")
+        settings.printersMap.filter { it.value.`interface` == Interface.TCP_IP }.forEach { (uuid, printerSettings) ->
+            CompactPrinterCard(context, uuid, settings, printerSettings, onConfigure)
+        }
+        OutlinedButton(onClick = { context.addPrinterSetting() }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            Text("Add network printer")
+        }
+    }
+}
+
+@Composable
+private fun AppSettingsScreen() {
+    val context = LocalContext.current
+    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 16.dp)) {
+        SectionTitle("About", "Printing behavior and app information.")
+        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("Receipt rendering", style = MaterialTheme.typography.titleMedium)
+                Text("Receipts are rendered at the selected printer profile and sent as sharp monochrome raster data.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+                HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+                Text("Direct printing", style = MaterialTheme.typography.titleMedium)
+                Text("PDF, HTML, and image documents can be sent directly from Android’s share menu.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+                HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+                Text("Open-source foundation", style = MaterialTheme.typography.titleMedium)
+                Text("Inno Thermal Print is built on the open-source work from the farminos open-escpos-print-service project. This app would not exist without their contribution.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+                Text(
+                    "View the original project on GitHub",
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(top = 12.dp).clickable {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/farminos/open-escpos-print-service")))
+                    },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun SettingsScreen(context: PrintActivity) {
     val settings: Settings by context.settingsDataStore.data.collectAsState(Settings.getDefaultInstance())
     val bluetoothAllowed by context.bluetoothAllowed.collectAsState()
     val bluetoothEnabled by context.bluetoothEnabled.collectAsState()
+    var selectedTab by remember { mutableStateOf(AppTab.HOME) }
 
     OpenESCPOSPrintServiceTheme {
-        Surface(
-            modifier =
-                Modifier
-                    .fillMaxSize(),
-        ) {
-            Column(
-                verticalArrangement = Arrangement.Top,
-                modifier =
-                    Modifier.verticalScroll(
-                        rememberScrollState(),
-                    ),
-            ) {
-                Text(
-                    "Bluetooth printers",
-                    style = MaterialTheme.typography.headlineMedium,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(10.dp),
-                )
-                if (!bluetoothAllowed) {
-                    Button(
-                        onClick = {
-                            context.requestBluetoothPermissions()
-                        },
-                        modifier = Modifier.fillMaxWidth().padding(10.dp),
-                    ) {
-                        Text(text = "Request bluetooth permissions")
-                    }
-                } else if (!bluetoothEnabled) {
-                    Button(
-                        onClick = {
-                            context.enableBluetooth()
-                        },
-                        modifier = Modifier.fillMaxWidth().padding(10.dp),
-                    ) {
-                        Text(text = "Enable bluetooth")
-                    }
-                } else if (settings.printersMap.values.none { it.`interface` == Interface.BLUETOOTH }) {
-                    Text(
-                        "There are no paired Bluetooth printers, you need to pair a printer in the Bluetooth settings first.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp),
-                    )
-                    Button(
-                        onClick = {
-                            val intent = Intent(ACTION_BLUETOOTH_SETTINGS)
-                            context.startActivity(intent, null)
-                        },
-                        modifier = Modifier.fillMaxWidth().padding(10.dp),
-                    ) {
-                        Text(text = "Bluetooth settings")
-                    }
-                } else {
-                    settings.printersMap
-                        .filter { it.value.`interface` == Interface.BLUETOOTH }
-                        .forEach { (uuid, printerSettings) ->
-                            PrinterCard(
-                                context = context,
-                                uuid = uuid,
-                                settings = printerSettings,
-                                defaultPrinterAddress = settings.defaultPrinter,
-                            )
-                        }
-                }
-                Text(
-                    "USB printers",
-                    style = MaterialTheme.typography.headlineMedium,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(10.dp),
-                )
-                if (settings.printersMap.values.none { it.`interface` == Interface.USB }) {
-                    Text(
-                        "There are no connected USB printers",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp),
-                    )
-                } else {
-                    settings.printersMap
-                        .filter { it.value.`interface` == Interface.USB }
-                        .forEach { (id, printerSettings) ->
-                            PrinterCard(
-                                context = context,
-                                uuid = id,
-                                settings = printerSettings,
-                                defaultPrinterAddress = settings.defaultPrinter,
-                            )
-                        }
-                }
-                Text(
-                    "Network printers",
-                    style = MaterialTheme.typography.headlineMedium,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(10.dp),
-                )
-                settings.printersMap
-                    .filter { it.value.`interface` == Interface.TCP_IP }
-                    .forEach { (uuid, printerSettings) ->
-                        PrinterCard(
-                            context = context,
-                            uuid = uuid,
-                            settings = printerSettings,
-                            defaultPrinterAddress = settings.defaultPrinter,
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            bottomBar = {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    contentColor = MaterialTheme.colorScheme.onBackground,
+                ) {
+                    listOf(AppTab.HOME to "Home", AppTab.PRINTERS to "Printers", AppTab.PROFILES to "Profiles", AppTab.ABOUT to "About").forEach { (tab, label) ->
+                        NavigationBarItem(
+                            selected = selectedTab == tab,
+                            onClick = { selectedTab = tab },
+                            icon = { Text(label.take(1)) },
+                            label = { Text(label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                indicatorColor = MaterialTheme.colorScheme.primary,
+                            ),
                         )
                     }
-                Button(
-                    onClick = {
-                        context.addPrinterSetting()
-                    },
-                    modifier = Modifier.fillMaxWidth().padding(10.dp),
-                ) {
-                    Text(text = "Add a network printer")
+                }
+            },
+        ) { paddingValues ->
+            Surface(modifier = Modifier.fillMaxSize().padding(paddingValues), color = MaterialTheme.colorScheme.background) {
+                when (selectedTab) {
+                    AppTab.HOME -> HomeScreen(context, settings, bluetoothAllowed, bluetoothEnabled)
+                    AppTab.PRINTERS -> PrintersScreen(context, settings, bluetoothAllowed, bluetoothEnabled) { selectedTab = AppTab.PROFILES }
+                    AppTab.PROFILES -> ProfilesScreen(context, settings)
+                    AppTab.ABOUT -> AppSettingsScreen()
                 }
             }
         }
@@ -607,7 +876,8 @@ val DEFAULT_PRINTER_SETTINGS: PrinterSettings =
         .setEnabled(false)
         .setDriver(Driver.ESC_POS)
         .setDpi(203)
-        .setWidth(5.0F)
+        .setWidth(8.0F)
+        .setPrintWidthDots(576)
         .setHeight(8.0F)
         .setMarginLeft(0.0F)
         .setMarginTop(0.0F)
@@ -618,3 +888,39 @@ val DEFAULT_PRINTER_SETTINGS: PrinterSettings =
         .setSpeedLimit(2.0F)
         .setCutDelay(0.0F)
         .build()
+
+data class PrinterProfile(
+    val value: Int,
+    val label: String,
+    val dpi: Int,
+    val paperWidthCm: Float,
+    val printWidthDots: Int,
+)
+
+val PRINTER_PROFILES =
+    arrayOf(
+        PrinterProfile(58, "58 mm / 203 DPI", 203, 5.8F, 384),
+        PrinterProfile(80, "80 mm / 203 DPI", 203, 8.0F, 576),
+        PrinterProfile(104, "104 mm / 203 DPI", 203, 10.4F, 832),
+    )
+
+val PRINTER_PROFILE_OPTIONS =
+    PRINTER_PROFILES.map { Option(it.value, it.label) }.toTypedArray() +
+        Option(0, "Custom")
+
+fun effectivePrintWidthDots(settings: PrinterSettings): Int =
+    settings.printWidthDots.takeIf { it > 0 } ?: cmToDots(settings.width, settings.dpi)
+
+fun printerProfileValue(settings: PrinterSettings): Int =
+    PRINTER_PROFILES.firstOrNull {
+        it.dpi == settings.dpi &&
+            it.printWidthDots == effectivePrintWidthDots(settings) &&
+            kotlin.math.abs(it.paperWidthCm - settings.width) < 0.01F
+    }?.value ?: 0
+
+fun PrinterSettings.Builder.applyPrinterProfile(value: Int): PrinterSettings.Builder {
+    val profile = PRINTER_PROFILES.firstOrNull { it.value == value } ?: return this
+    return setDpi(profile.dpi)
+        .setWidth(profile.paperWidthCm)
+        .setPrintWidthDots(profile.printWidthDots)
+}

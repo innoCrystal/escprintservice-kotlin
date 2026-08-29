@@ -49,7 +49,13 @@ abstract class PrinterDriver(
     abstract fun disconnect(force: Boolean = false)
 
     fun printDocument(document: ParcelFileDescriptor) {
-        pdfToBitmaps(document, settings.dpi, settings.width, settings.height).forEach { page ->
+        pdfToBitmaps(
+            document,
+            settings.dpi,
+            settings.width,
+            settings.height,
+            settings.printWidthDots,
+        ).forEach { page ->
             val bitmap = if (settings.skipWhiteLinesAtPageEnd) bitmapCropWhiteEnd(page) else page
             printBitmap(bitmap)
         }
@@ -151,9 +157,10 @@ class EscPosDriver(
 
     override fun printBitmap(bitmap: Bitmap) {
         val heightPx = 128
-        bitmapSlices(bitmap, heightPx).forEach {
+        val preparedBitmap = prepareThermalBitmap(bitmap)
+        bitmapSlices(preparedBitmap, heightPx).forEach {
             disconnectOnError {
-                commands.printImage(EscPosPrinterCommands.bitmapToBytes(it, true))
+                commands.printImage(EscPosPrinterCommands.bitmapToBytes(it, false))
             }
             delayForLength(pixelsToCm(heightPx, settings.dpi))
         }

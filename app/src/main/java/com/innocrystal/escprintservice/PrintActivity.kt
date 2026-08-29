@@ -10,6 +10,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -25,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import androidx.core.view.WindowCompat
 import androidx.datastore.core.CorruptionException
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.Serializer
@@ -227,6 +229,16 @@ class PrintActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val themeNavy = Color.rgb(8, 15, 32)
+        window.statusBarColor = themeNavy
+        window.navigationBarColor = themeNavy
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         updatePrintersList()
 
         registerReceiver(
@@ -306,6 +318,54 @@ class PrintActivity : ComponentActivity() {
                         SettingsScreen(context = this@PrintActivity)
                     }
                 }
+            }
+        }
+    }
+
+    fun applyPrintProfile(
+        printerId: String,
+        profileId: String,
+    ) {
+        appCoroutineScope.launch {
+            settingsDataStore.updateData { currentSettings ->
+                val profile = printProfiles(currentSettings).firstOrNull { it.first == profileId }?.second
+                    ?: return@updateData currentSettings
+                val printer = currentSettings.printersMap[printerId] ?: return@updateData currentSettings
+                currentSettings.toBuilder().putPrinters(
+                    printerId,
+                    printer.toBuilder()
+                        .setProfileId(profileId)
+                        .setDriver(profile.driver)
+                        .setDpi(profile.dpi)
+                        .setWidth(profile.width)
+                        .setHeight(profile.height)
+                        .setPrintWidthDots(profile.printWidthDots)
+                        .setMarginLeft(profile.marginLeft)
+                        .setMarginTop(profile.marginTop)
+                        .setMarginRight(profile.marginRight)
+                        .setMarginBottom(profile.marginBottom)
+                        .setCut(profile.cut)
+                        .setSpeedLimit(profile.speedLimit)
+                        .setCutDelay(profile.cutDelay)
+                        .setSkipWhiteLinesAtPageEnd(profile.skipWhiteLinesAtPageEnd)
+                        .build(),
+                ).build()
+            }
+        }
+    }
+
+    fun addCustomPrintProfile(profileId: String, profile: PrintProfile) {
+        appCoroutineScope.launch {
+            settingsDataStore.updateData { currentSettings ->
+                currentSettings.toBuilder().putCustomProfiles(profileId, profile).build()
+            }
+        }
+    }
+
+    fun deleteCustomPrintProfile(profileId: String) {
+        appCoroutineScope.launch {
+            settingsDataStore.updateData { currentSettings ->
+                currentSettings.toBuilder().removeCustomProfiles(profileId).build()
             }
         }
     }
@@ -431,6 +491,7 @@ class PrintActivity : ComponentActivity() {
                 marginTop,
                 marginRight,
                 marginBottom,
+                printerSettings.printWidthDots,
             ).forEach {
                 instance.printBitmap(it)
             }
@@ -526,8 +587,9 @@ private fun renderPages(
     marginTop: Float,
     marginRight: Float,
     marginBottom: Float,
+    printWidthDots: Int,
 ) = sequence {
-    val widthPx = cmToPixels(width, dpi)
+    val widthPx = printWidthDots.takeIf { it > 0 } ?: cmToPixels(width, dpi)
     val marginLeftPx = cmToPixels(marginLeft, dpi)
     val marginTopPx = cmToPixels(marginTop, dpi)
     val marginRightPx = cmToPixels(marginRight, dpi)

@@ -32,6 +32,26 @@ message PrinterSettings {
   Interface interface = 15;
   bool keep_alive = 16;
   bool skip_white_lines_at_page_end = 17;
+  // Printable dot width of the printer head. Zero uses the calculated width.
+  int32 print_width_dots = 18;
+  string profile_id = 19;
+}
+
+message PrintProfile {
+  string name = 1;
+  int32 dpi = 2;
+  float width = 3;
+  float height = 4;
+  int32 print_width_dots = 5;
+  float margin_left = 6;
+  float margin_top = 7;
+  float margin_right = 8;
+  float margin_bottom = 9;
+  bool cut = 10;
+  float speed_limit = 11;
+  float cut_delay = 12;
+  bool skip_white_lines_at_page_end = 13;
+  Driver driver = 14;
 }
 
 message Settings {
@@ -40,4 +60,5 @@ message Settings {
   // ip printers: uuid -> settings
   // usb printers: vendorId:productId -> settings
   map<string, PrinterSettings> printers = 2;
+  map<string, PrintProfile> custom_profiles = 3;
 }
