@@ -1,0 +1,13 @@
+*.iml
+app/debug
+app/release
+.gradle
+.gradle-user-home
+/local.properties
+.idea/workspace.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
