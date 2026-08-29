@@ -1,0 +1,3 @@
+kotlin version: 2.4.10
+error message: java.nio.file.AccessDeniedException: C:\Users\PhyoSan\AppData\Local\kotlin\daemon\kotlin-daemon-client-tsmarker15875591891303329989.tmp
+
