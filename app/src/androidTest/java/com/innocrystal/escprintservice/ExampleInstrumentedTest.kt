@@ -1,4 +1,4 @@
-package com.farminos.print
+package com.innocrystal.escprintservice
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -17,6 +17,6 @@ class ExampleInstrumentedTest {
     fun useAppContext() {
         // Context of the app under test.
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("com.farminos.print", appContext.packageName)
+        assertEquals("com.innocrystal.escprintservice", appContext.packageName)
     }
 }

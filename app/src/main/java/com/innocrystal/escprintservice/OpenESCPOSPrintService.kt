@@ -1,4 +1,4 @@
-package com.farminos.print
+package com.innocrystal.escprintservice
 
 import android.app.Application
 import com.citizen.port.android.BluetoothPort

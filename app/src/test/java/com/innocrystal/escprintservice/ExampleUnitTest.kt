@@ -1,4 +1,4 @@
-package com.farminos.print
+package com.innocrystal.escprintservice
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

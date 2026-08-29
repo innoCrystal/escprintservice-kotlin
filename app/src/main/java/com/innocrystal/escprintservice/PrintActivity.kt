@@ -1,4 +1,4 @@
-package com.farminos.print
+package com.innocrystal.escprintservice
 
 import android.Manifest
 import android.bluetooth.BluetoothAdapter

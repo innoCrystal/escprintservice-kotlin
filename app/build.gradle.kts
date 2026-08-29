@@ -21,7 +21,7 @@ protobuf {
 }
 
 android {
-    namespace = "com.farminos.print"
+    namespace = "com.innocrystal.escprintservice"
     compileSdk = 37
 
     buildFeatures {
@@ -32,7 +32,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.farminos.print"
+        applicationId = "com.innocrystal.escprintservice"
         minSdk = 23
         targetSdk = 37
         versionCode = 28

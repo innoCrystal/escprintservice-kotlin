@@ -1,4 +1,4 @@
-package com.farminos.print
+package com.innocrystal.escprintservice
 
 import android.content.Intent
 import android.provider.Settings.ACTION_BLUETOOTH_SETTINGS
@@ -42,7 +42,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.farminos.print.ui.theme.OpenESCPOSPrintServiceTheme
+import com.innocrystal.escprintservice.ui.theme.OpenESCPOSPrintServiceTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

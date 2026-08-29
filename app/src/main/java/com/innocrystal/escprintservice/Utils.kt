@@ -1,4 +1,4 @@
-package com.farminos.print
+package com.innocrystal.escprintservice
 
 import android.content.Context
 import android.graphics.Bitmap

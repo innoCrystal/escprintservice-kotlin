@@ -1,4 +1,4 @@
-package com.farminos.print.ui.theme
+package com.innocrystal.escprintservice.ui.theme
 
 import androidx.compose.material3.Typography
 
