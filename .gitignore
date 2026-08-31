@@ -4,6 +4,8 @@ app/release
 .gradle
 .gradle-user-home
 /local.properties
+/.idea
+/.kotlin
 .idea/workspace.xml
 .DS_Store
 /build

@@ -56,8 +56,7 @@ abstract class PrinterDriver(
             settings.height,
             settings.printWidthDots,
         ).forEach { page ->
-            val bitmap = if (settings.skipWhiteLinesAtPageEnd) bitmapCropWhiteEnd(page) else page
-            printBitmap(bitmap)
+            printBitmap(scaleBitmap(page, settings))
         }
         document.close()
     }

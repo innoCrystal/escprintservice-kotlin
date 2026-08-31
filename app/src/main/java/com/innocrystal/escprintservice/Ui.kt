@@ -592,6 +592,7 @@ fun printProfiles(settings: Settings): List<Pair<String, PrintProfile>> =
             .setHeight(8.0F)
             .setPrintWidthDots(profile.printWidthDots)
             .setCut(true)
+            .setSkipWhiteLinesAtPageEnd(true)
             .setSpeedLimit(2.0F)
             .setDriver(Driver.ESC_POS)
             .build()
@@ -603,10 +604,15 @@ private fun ProfilesScreen(
     settings: Settings,
 ) {
     var showCreate by remember { mutableStateOf(false) }
+    var editingProfileId by remember { mutableStateOf<String?>(null) }
     var profileName by remember { mutableStateOf("") }
     var profileDpi by remember { mutableStateOf("203") }
     var profileWidth by remember { mutableStateOf("8.0") }
     var profileDots by remember { mutableStateOf("576") }
+    var profileMarginLeft by remember { mutableStateOf("0.0") }
+    var profileMarginTop by remember { mutableStateOf("0.0") }
+    var profileMarginRight by remember { mutableStateOf("0.0") }
+    var profileMarginBottom by remember { mutableStateOf("0.0") }
     val printers = settings.printersMap.entries.toList()
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 16.dp)) {
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -624,6 +630,11 @@ private fun ProfilesScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(profile.name, style = MaterialTheme.typography.titleMedium)
                             Text("${profile.printWidthDots} dots at ${profile.dpi} DPI", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                "Margins: L ${profile.marginLeft} / T ${profile.marginTop} / R ${profile.marginRight} / B ${profile.marginBottom} cm",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         if (id.startsWith("preset_")) Text("PRESET", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
@@ -633,6 +644,21 @@ private fun ProfilesScreen(
                         }
                     }
                     if (id !in PRINTER_PROFILES.map { "preset_${it.value}" }) {
+                        OutlinedButton(
+                            onClick = {
+                                editingProfileId = id
+                                profileName = profile.name
+                                profileDpi = profile.dpi.toString()
+                                profileWidth = profile.width.toString()
+                                profileDots = profile.printWidthDots.toString()
+                                profileMarginLeft = profile.marginLeft.toString()
+                                profileMarginTop = profile.marginTop.toString()
+                                profileMarginRight = profile.marginRight.toString()
+                                profileMarginBottom = profile.marginBottom.toString()
+                                showCreate = true
+                            },
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        ) { Text("Edit profile") }
                         OutlinedButton(onClick = { context.deleteCustomPrintProfile(id) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Delete profile") }
                     }
                 }
@@ -642,27 +668,42 @@ private fun ProfilesScreen(
     if (showCreate) {
         AlertDialog(
             onDismissRequest = { showCreate = false },
-            title = { Text("New custom profile") },
+            title = { Text(if (editingProfileId == null) "New custom profile" else "Edit custom profile") },
             text = {
                 Column {
                     TextField(value = profileName, onValueChange = { profileName = it }, label = { Text("Profile name") })
                     TextField(value = profileDpi, onValueChange = { profileDpi = it }, label = { Text("DPI") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     TextField(value = profileWidth, onValueChange = { profileWidth = it }, label = { Text("Paper width (cm)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     TextField(value = profileDots, onValueChange = { profileDots = it }, label = { Text("Printable width (dots)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    Text("Margins (cm)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+                    TextField(value = profileMarginLeft, onValueChange = { profileMarginLeft = it }, label = { Text("Left") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    TextField(value = profileMarginTop, onValueChange = { profileMarginTop = it }, label = { Text("Top") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    TextField(value = profileMarginRight, onValueChange = { profileMarginRight = it }, label = { Text("Right") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    TextField(value = profileMarginBottom, onValueChange = { profileMarginBottom = it }, label = { Text("Bottom") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 }
             },
             confirmButton = {
                 Button(
-                    enabled = profileName.isNotBlank() && profileDpi.toIntOrNull() != null && profileWidth.toFloatOrNull() != null && profileDots.toIntOrNull() != null,
+                    enabled = profileName.isNotBlank() && profileDpi.toIntOrNull() != null && profileWidth.toFloatOrNull() != null && profileDots.toIntOrNull() != null && profileMarginLeft.toFloatOrNull() != null && profileMarginTop.toFloatOrNull() != null && profileMarginRight.toFloatOrNull() != null && profileMarginBottom.toFloatOrNull() != null,
                     onClick = {
-                        val id = "custom_${System.currentTimeMillis()}"
-                        context.addCustomPrintProfile(id, PrintProfile.newBuilder().setName(profileName.trim()).setDpi(profileDpi.toInt()).setWidth(profileWidth.toFloat()).setHeight(8.0F).setPrintWidthDots(profileDots.toInt()).setCut(true).setSpeedLimit(2.0F).setDriver(Driver.ESC_POS).build())
+                        val id = editingProfileId ?: "custom_${System.currentTimeMillis()}"
+                        context.addCustomPrintProfile(id, PrintProfile.newBuilder().setName(profileName.trim()).setDpi(profileDpi.toInt()).setWidth(profileWidth.toFloat()).setHeight(8.0F).setPrintWidthDots(profileDots.toInt()).setMarginLeft(profileMarginLeft.toFloat()).setMarginTop(profileMarginTop.toFloat()).setMarginRight(profileMarginRight.toFloat()).setMarginBottom(profileMarginBottom.toFloat()).setCut(true).setSkipWhiteLinesAtPageEnd(true).setSpeedLimit(2.0F).setDriver(Driver.ESC_POS).build())
                         profileName = ""
+                        profileDpi = "203"
+                        profileWidth = "8.0"
+                        profileDots = "576"
+                        profileMarginLeft = "0.0"
+                        profileMarginTop = "0.0"
+                        profileMarginRight = "0.0"
+                        profileMarginBottom = "0.0"
+                        editingProfileId = null
                         showCreate = false
                     },
                 ) { Text("Create") }
             },
-            dismissButton = { OutlinedButton(onClick = { showCreate = false }) { Text("Cancel") } },
+            dismissButton = {
+                OutlinedButton(onClick = { editingProfileId = null; showCreate = false }) { Text("Cancel") }
+            },
         )
     }
 }
@@ -884,7 +925,7 @@ val DEFAULT_PRINTER_SETTINGS: PrinterSettings =
         .setMarginRight(0.0F)
         .setMarginBottom(0.0F)
         .setCut(true)
-        .setSkipWhiteLinesAtPageEnd(false)
+        .setSkipWhiteLinesAtPageEnd(true)
         .setSpeedLimit(2.0F)
         .setCutDelay(0.0F)
         .build()

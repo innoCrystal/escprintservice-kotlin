@@ -180,23 +180,47 @@ fun bitmapNonEmptyTiles(
     }
 }
 
-fun bitmapLastNonWhiteLine(bitmap: Bitmap): Int {
-    var lastNonWhiteLine = 0
+private fun isInkPixel(pixel: Int): Boolean {
+    val alpha = pixel ushr 24
+    if (alpha < 128) return false
+    val red = pixel shr 16 and 0xff
+    val green = pixel shr 8 and 0xff
+    val blue = pixel and 0xff
+    val luminance = (red * 299 + green * 587 + blue * 114) / 1000
+    return luminance < 245
+}
+
+fun bitmapLastNonWhiteLine(bitmap: Bitmap): Int? {
+    var lastNonWhiteLine: Int? = null
     for ((index, line) in bitmapTiles(bitmap, bitmap.width, 1).withIndex()) {
-        if (!bitmapRegionIsWhite(bitmap, line)) {
+        val pixels = IntArray(line.width)
+        bitmap.getPixels(pixels, 0, line.width, line.x, line.y, line.width, line.height)
+        if (pixels.any(::isInkPixel)) {
             lastNonWhiteLine = index
         }
     }
     return lastNonWhiteLine
 }
 
-fun bitmapCropWhiteEnd(bitmap: Bitmap): Bitmap {
+fun bitmapCropWhiteEdges(bitmap: Bitmap): Bitmap {
     val lastNonWhiteLine = bitmapLastNonWhiteLine(bitmap)
-    val height = lastNonWhiteLine + 1
-    if (bitmap.height == height) {
+    if (lastNonWhiteLine == null) {
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, 1)
+    }
+    var firstNonWhiteLine = 0
+    for ((index, line) in bitmapTiles(bitmap, bitmap.width, 1).withIndex()) {
+        val pixels = IntArray(line.width)
+        bitmap.getPixels(pixels, 0, line.width, line.x, line.y, line.width, line.height)
+        if (pixels.any(::isInkPixel)) {
+            firstNonWhiteLine = index
+            break
+        }
+    }
+    val height = (lastNonWhiteLine - firstNonWhiteLine + 1).coerceAtLeast(1)
+    if (firstNonWhiteLine == 0 && bitmap.height == height) {
         return bitmap
     }
-    return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, height)
+    return Bitmap.createBitmap(bitmap, 0, firstNonWhiteLine, bitmap.width, height)
 }
 
 fun copyToTmpFile(
@@ -258,6 +282,7 @@ fun scaleBitmap(
     bitmap: Bitmap,
     printerSettings: PrinterSettings,
 ): Bitmap {
+    val sourceBitmap = if (printerSettings.skipWhiteLinesAtPageEnd) bitmapCropWhiteEdges(bitmap) else bitmap
     val width = printerSettings.width
     val marginLeft = printerSettings.marginLeft
     val marginTop = printerSettings.marginTop
@@ -270,8 +295,8 @@ fun scaleBitmap(
     val marginRightPx = cmToPixels(marginRight, dpi)
     val marginBottomPx = cmToPixels(marginBottom, dpi)
     val renderWidthPx = widthPx - marginLeftPx - marginRightPx
-    val ratio = renderWidthPx.toFloat() / bitmap.width
-    val resizedBitmap = bitmap.scale(renderWidthPx, (bitmap.height * ratio).toInt())
+    val ratio = renderWidthPx.toFloat() / sourceBitmap.width
+    val resizedBitmap = sourceBitmap.scale(renderWidthPx, (sourceBitmap.height * ratio).toInt().coerceAtLeast(1))
     return if (marginLeftPx == 0 && marginTopPx == 0 && marginRightPx == 0 && marginBottomPx == 0) {
         resizedBitmap
     } else {

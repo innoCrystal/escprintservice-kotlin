@@ -357,7 +357,30 @@ class PrintActivity : ComponentActivity() {
     fun addCustomPrintProfile(profileId: String, profile: PrintProfile) {
         appCoroutineScope.launch {
             settingsDataStore.updateData { currentSettings ->
-                currentSettings.toBuilder().putCustomProfiles(profileId, profile).build()
+                val builder = currentSettings.toBuilder().putCustomProfiles(profileId, profile)
+                currentSettings.printersMap.forEach { (printerId, printer) ->
+                    if (printer.profileId == profileId) {
+                        builder.putPrinters(
+                            printerId,
+                            printer.toBuilder()
+                                .setDriver(profile.driver)
+                                .setDpi(profile.dpi)
+                                .setWidth(profile.width)
+                                .setHeight(profile.height)
+                                .setPrintWidthDots(profile.printWidthDots)
+                                .setMarginLeft(profile.marginLeft)
+                                .setMarginTop(profile.marginTop)
+                                .setMarginRight(profile.marginRight)
+                                .setMarginBottom(profile.marginBottom)
+                                .setCut(profile.cut)
+                                .setSpeedLimit(profile.speedLimit)
+                                .setCutDelay(profile.cutDelay)
+                                .setSkipWhiteLinesAtPageEnd(profile.skipWhiteLinesAtPageEnd)
+                                .build(),
+                        )
+                    }
+                }
+                builder.build()
             }
         }
     }
@@ -492,6 +515,7 @@ class PrintActivity : ComponentActivity() {
                 marginRight,
                 marginBottom,
                 printerSettings.printWidthDots,
+                printerSettings.skipWhiteLinesAtPageEnd,
             ).forEach {
                 instance.printBitmap(it)
             }
@@ -588,6 +612,7 @@ private fun renderPages(
     marginRight: Float,
     marginBottom: Float,
     printWidthDots: Int,
+    skipWhiteLinesAtPageEnd: Boolean,
 ) = sequence {
     val widthPx = printWidthDots.takeIf { it > 0 } ?: cmToPixels(width, dpi)
     val marginLeftPx = cmToPixels(marginLeft, dpi)
@@ -599,10 +624,11 @@ private fun renderPages(
         val page = pages.getString(i)
         val bitmap = renderHtml(context, renderWidthPx, page)
         if (bitmap != null) {
+            val contentBitmap = if (skipWhiteLinesAtPageEnd) bitmapCropWhiteEdges(bitmap) else bitmap
             if (marginLeftPx == 0 && marginTopPx == 0 && marginRightPx == 0 && marginBottomPx == 0) {
-                yield(bitmap)
+                yield(contentBitmap)
             } else {
-                yield(addMargins(bitmap, marginLeftPx, marginTopPx, marginRightPx, marginBottomPx))
+                yield(addMargins(contentBitmap, marginLeftPx, marginTopPx, marginRightPx, marginBottomPx))
             }
         }
     }
