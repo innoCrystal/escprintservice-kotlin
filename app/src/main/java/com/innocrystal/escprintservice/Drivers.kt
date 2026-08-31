@@ -126,7 +126,7 @@ class EscPosDriver(
     }
 
     init {
-        val socket =
+        var socket =
             when (settings.`interface`) {
                 Interface.BLUETOOTH -> {
                     getBluetoothSocket(settings)
@@ -144,7 +144,27 @@ class EscPosDriver(
                     throw Exception("Unknown interface")
                 }
             }
-        if (!socket.isConnected) {
+        if (settings.`interface` == Interface.BLUETOOTH) {
+            val app: OpenESCPOSPrintService = context.applicationContext as OpenESCPOSPrintService
+            var lastException: Exception? = null
+            for (attempt in 1..3) {
+                try {
+                    if (!socket.isConnected) {
+                        socket.connect()
+                    }
+                    lastException = null
+                    break
+                } catch (exception: Exception) {
+                    lastException = exception
+                    app.escPosBluetoothSockets.remove(settings.address)
+                    if (attempt < 3) {
+                        Thread.sleep(700)
+                        socket = getBluetoothSocket(settings)
+                    }
+                }
+            }
+            lastException?.let { throw it }
+        } else if (!socket.isConnected) {
             socket.connect()
         }
         commands = EscPosPrinterCommands(socket)
